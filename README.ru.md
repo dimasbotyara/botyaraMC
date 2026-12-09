@@ -25,7 +25,7 @@
 **botyaraMC** — это минималистичный, быстрый и уютный лаунчер Minecraft в паре с собственным Python-сервером синхронизации модов и ресурспаков. Создан специально для игры с друзьями по **Radmin VPN**, **Tailscale**, **ZeroTier** или **локальной сети**.
 
 Больше не нужно пересылать архивы со сборкой на 500 МБ в Telegram или Discord каждый раз, когда вы добавили или обновили пару модов:
-1. **Хост** настраивает сервер через интерактивный TUI (`python tui.py`) или `config.txt` и просто закидывает `.jar` в папку данных сервера `mods/` и `.zip` в `resourcepacks/` (обе лежат в папке конфигов ОС — см. [ниже](#-где-хранятся-настройки-и-логи--сборка-в-exe)).
+1. **Хост** настраивает сервер через интерактивный TUI (`python tui.py`) или `config.txt` и просто закидывает `.jar` в `server/mods/` и `.zip` в `server/resourcepacks/`.
 2. **Друзья** нажимают **`▶ ИГРАТЬ`** — лаунчер сам находит сервер по UDP, показывает точный объём докачки, докачивает недостающие файлы с поддержкой `HTTP Range`, сверяет `SHA-256`, ставит нужную версию игры, модлоадер и Java, а при включённом `auto_join` сразу закидывает игрока прямо на сервер.
 
 ---
@@ -82,7 +82,7 @@
 - **`minecraft_server = "auto"` на сервере** — в `config.txt` можно поставить `minecraft_server = "auto"`, и Python-сервер сам подставит адрес sync-клиента (удобно, если и sync, и MC-сервер на одной машине).
 
 ### 🎨 Кастомный фон от сервера
-- **Фон сервера в лаунчере** — хост кладёт `background.png` / `.jpg` / `.jpeg` / `.webp` в папку данных сервера (рядом с `mods/`, в папке конфигов ОС) — картинка отдаётся через `/background`, кэшируется по `SHA-256` и красиво отрисовывается на главном экране лаунчера (с включением/выключением в `⚙ Настройках`).
+- **Фон сервера в лаунчере** — хост кладёт `background.png` / `.jpg` / `.jpeg` / `.webp` в корень `server/` — картинка отдаётся через `/background`, кэшируется по `SHA-256` и красиво отрисовывается на главном экране лаунчера (с включением/выключением в `⚙ Настройках`).
 
 ### 👑 Режим хоста — уникальные папки и безопасное сосуществование
 - **Обязательно уникальные папки** — настройка «я хост» требует указать папку модов Minecraft-сервера, которая **не совпадает** с папками других сохранённых серверов (если папка была удалена с диска или сервер удалён — можно переиспользовать).
@@ -150,10 +150,10 @@
 ```
 botyaraMC/
 ├── server/                    # Python-сервер синхронизации (хост); его данные (config.txt, mods/,
-│                              # resourcepacks/, background, .hide_salt) лежат в папке конфигов ОС
+│                              # resourcepacks/, background, .hide_salt) лежат прямо в этой папке (в .gitignore)
 │   ├── server.py              # HTTP-сервер (манифест, файлы, Range, rate-limit, /background)
 │   ├── mods_index.py          # Сканирование mods/ и resourcepacks/, скрытие имён, фон
-│   ├── srv_config.py          # Конфиг сервера (config.txt в папке конфигов ОС) + TUI-утилиты
+│   ├── srv_config.py          # Конфиг сервера (config.txt) + TUI-утилиты
 │   ├── tui.py                 # Интерактивный конфигуратор (questionary)
 │   ├── discovery.py           # UDP-анонс сервера в LAN/VPN
 │   └── requirements.txt       # questionary (для TUI)
@@ -216,14 +216,9 @@ python tui.py --wizard # пошаговый мастер
 # auto_join = true
 ```
 
-Все данные сервера (`config.txt`, `.hide_salt`, `mods/`, `resourcepacks/`, `background.*`) хранятся **в папке конфигов ОС**, а не в корне проекта:
+**Важно:** положите `.jar` модов в `server/mods/`, `.zip` ресурспаков в `server/resourcepacks/`. Для кастомного фона — `background.png` / `.jpg` / `.jpeg` / `.webp` в `server/`.
 
-- **Windows:** `%APPDATA%\botyaraMC\server\`
-- **Linux:** `~/.config/botyaraMC/server/`
-- **macOS:** `~/Library/Application Support/botyaraMC/server/`
-- *(Переопределение: `BOTYARAMC_SERVER_DIR` или `BOTYARAMC_CONFIG_DIR`; при первом запуске файлы из старой папки `server/` автоматически переедут на новое место)*
-
-**Важно:** положите `.jar` модов в `mods/`, `.zip` ресурспаков в `resourcepacks/` внутри этой папки данных. Для кастомного фона — `background.png` / `.jpg` / `.jpeg` / `.webp` рядом с ними.
+*(Все эти файлы сервера занесены в `.gitignore` — они не попадут в git и в релизные архивы; в папку конфигов ОС вынесены только данные лаунчера — см. ниже)*
 
 Запуск:
 ```bash
@@ -355,12 +350,7 @@ WantedBy=default.target
 - **macOS:** `~/Library/Application Support/botyaraMC`
 - *(Переопределение для портативного режима или тестов: переменная окружения `BOTYARAMC_CONFIG_DIR`)*
 
-Данные sync-сервера (`config.txt`, `mods/`, `resourcepacks/`, `background.*`, `.hide_salt`, `.hide_aliases.json`) лежат в подпапке `server/` той же директории — тоже никогда не в корне проекта:
-
-- **Windows:** `%APPDATA%\botyaraMC\server\`
-- **Linux:** `~/.config/botyaraMC/server/`
-- **macOS:** `~/Library/Application Support/botyaraMC/server/`
-- *(Переопределение: `BOTYARAMC_SERVER_DIR` или `BOTYARAMC_CONFIG_DIR`)*
+А вот данные sync-сервера (`config.txt`, `mods/`, `resourcepacks/`, `background.*`, `.hide_salt`, `.hide_aliases.json`) намеренно лежат **рядом со скриптами в `server/`** — хосту так удобнее управлять сборкой; все они занесены в `.gitignore` и не попадают в git и релизы.
 
 <details>
 <summary><strong>📦 Сборка лаунчера в один <code>.exe</code> на Windows (PyInstaller)</strong></summary>

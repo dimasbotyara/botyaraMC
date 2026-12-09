@@ -25,7 +25,7 @@
 **botyaraMC** is a clean, lightweight, zero-bloat Minecraft launcher paired with a self-hosted Python sync server — built specifically for playing modded Minecraft with friends over **Radmin VPN**, **Tailscale**, **ZeroTier**, or **LAN**.
 
 No more sending 500 MB `.zip` archives over Discord or Telegram every time you add or update a couple of mods:
-1. **The Host** configures the server via the interactive terminal TUI (`python tui.py`) or `config.txt` and drops `.jar` mods into the server's data folder `mods/` and `.zip` packs into `resourcepacks/` (both live in the OS config folder — see [below](#-config--log-locations--building-a-standalone-exe)).
+1. **The Host** configures the server via the interactive terminal TUI (`python tui.py`) or `config.txt` and drops `.jar` mods into `server/mods/` and `.zip` packs into `server/resourcepacks/`.
 2. **Friends** press **`▶ PLAY`** — the launcher auto-discovers the server over UDP, previews the exact download size, resumes interrupted downloads via `HTTP Range`, verifies `SHA-256` checksums, installs the required Minecraft version, mod loader & Java runtime, and connects straight into the server when `auto_join` is enabled.
 
 ---
@@ -82,7 +82,7 @@ No more sending 500 MB `.zip` archives over Discord or Telegram every time you a
 - **`minecraft_server = "auto"` on Server** — In `config.txt`, set `minecraft_server = "auto"` and the Python server will automatically use the sync client's address (handy when both sync and MC server run on the same machine).
 
 ### 🎨 Custom Server Background
-- **Server Background in Launcher** — The host drops `background.png` / `.jpg` / `.jpeg` / `.webp` into the server data folder (next to `mods/`, inside the OS config folder) — the image is served via `/background`, cached by `SHA-256`, and beautifully rendered on the launcher's main screen (toggleable in `⚙ Settings`).
+- **Server Background in Launcher** — The host drops `background.png` / `.jpg` / `.jpeg` / `.webp` into the `server/` root — the image is served via `/background`, cached by `SHA-256`, and beautifully rendered on the launcher's main screen (toggleable in `⚙ Settings`).
 
 ### 👑 Host Mode — Unique Folders & Safe Coexistence
 - **Mandatory Unique Folders** — The "I'm the host" setting requires selecting a Minecraft server mods folder that **does not clash** with any other saved server's folder (reusing a folder is allowed if it was deleted on disk or the server was removed).
@@ -150,10 +150,10 @@ Each folder gets a `botyaramc.json` marker — if you rename the folder in Explo
 ```
 botyaraMC/
 ├── server/                    # Python sync server (host); its data (config.txt, mods/,
-│                              # resourcepacks/, background, .hide_salt) lives in the OS config folder
+│                              # resourcepacks/, background, .hide_salt) lives right here (in .gitignore)
 │   ├── server.py              # HTTP server (manifest, files, Range, rate-limit, /background)
 │   ├── mods_index.py          # Scanning mods/ & resourcepacks/, mod cloaking, background
-│   ├── srv_config.py          # Server config (config.txt in the OS config folder) + TUI utilities
+│   ├── srv_config.py          # Server config (config.txt) + TUI utilities
 │   ├── tui.py                 # Interactive configurator (questionary)
 │   ├── discovery.py           # UDP server announcement in LAN/VPN
 │   └── requirements.txt       # questionary (for the TUI)
@@ -216,14 +216,9 @@ python tui.py --wizard # step-by-step wizard
 # auto_join = true
 ```
 
-All server data (`config.txt`, `.hide_salt`, `mods/`, `resourcepacks/`, `background.*`) is stored **in the OS config folder**, not in the project root:
+**Important:** place `.jar` mods in `server/mods/`, `.zip` resourcepacks in `server/resourcepacks/`. For a custom background — `background.png` / `.jpg` / `.jpeg` / `.webp` in `server/`.
 
-- **Windows:** `%APPDATA%\botyaraMC\server\`
-- **Linux:** `~/.config/botyaraMC/server/`
-- **macOS:** `~/Library/Application Support/botyaraMC/server/`
-- *(Override via `BOTYARAMC_SERVER_DIR` or `BOTYARAMC_CONFIG_DIR`; on first run, files from the old `server/` folder are migrated automatically)*
-
-**Important:** place `.jar` mods in `mods/`, `.zip` resourcepacks in `resourcepacks/` inside that data folder. For a custom background — `background.png` / `.jpg` / `.jpeg` / `.webp` next to them.
+*(All these server files are listed in `.gitignore` — they never enter git or release archives; only the launcher's data is stored in the OS config folder — see below)*
 
 Run:
 ```bash
@@ -355,12 +350,7 @@ Launcher settings (`config.json`), managed mod state (`managed.json`), the cross
 - **macOS:** `~/Library/Application Support/botyaraMC`
 - *(Override for portable mode or testing via the `BOTYARAMC_CONFIG_DIR` environment variable)*
 
-The sync server's data (`config.txt`, `mods/`, `resourcepacks/`, `background.*`, `.hide_salt`, `.hide_aliases.json`) lives in the `server/` subfolder of the same directory — never in the project root:
-
-- **Windows:** `%APPDATA%\botyaraMC\server\`
-- **Linux:** `~/.config/botyaraMC/server/`
-- **macOS:** `~/Library/Application Support/botyaraMC/server/`
-- *(Override via `BOTYARAMC_SERVER_DIR` or `BOTYARAMC_CONFIG_DIR`)*
+The sync server's data (`config.txt`, `mods/`, `resourcepacks/`, `background.*`, `.hide_salt`, `.hide_aliases.json`) intentionally lives **next to the scripts in `server/`** — it's more convenient for the host to manage the modpack that way; all of these are in `.gitignore` and never enter git or releases.
 
 <details>
 <summary><strong>📦 Packaging into a Single Windows <code>.exe</code> (PyInstaller)</strong></summary>
