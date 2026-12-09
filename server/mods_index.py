@@ -8,8 +8,7 @@ from pathlib import Path
 import srv_config as C
 from srv_config import MODS_DIR, RESOURCEPACKS_DIR
 
-# Алиасы живут в папке данных сервера (папка конфигов ОС), а не рядом со скриптами.
-_ALIASES_FILE = C.BASE / ".hide_aliases.json"
+_ALIASES_FILE = Path(__file__).resolve().parent / ".hide_aliases.json"
 
 
 def _load_alias_map():

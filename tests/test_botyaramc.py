@@ -1278,57 +1278,26 @@ def test_bundled_fonts_files_licenses_and_loader(isolated_env, tmp_path):
 
 
 # ------------------------------------------------------------------
-# 19: Данные сервера в папке конфигов ОС, миграция старой раскладки, ресурсы лаунчера
+# 19: Данные сервера лежат рядом со скриптами в server/ (а не в папке конфигов ОС),
+#     эвристика own-mods-dir и ресурсы лаунчера (resources.py)
 # ------------------------------------------------------------------
-def test_server_data_dir_in_os_config_folder(tmp_path, monkeypatch):
-    monkeypatch.delenv("BOTYARAMC_SERVER_DIR", raising=False)
-    monkeypatch.setenv("BOTYARAMC_CONFIG_DIR", str(tmp_path / "cfg"))
-    d = C.server_data_dir(create=True)
-    assert d == tmp_path / "cfg" / "server"
-    assert d.is_dir()
-    # BOTYARAMC_SERVER_DIR переопределяет папку данных целиком
-    monkeypatch.setenv("BOTYARAMC_SERVER_DIR", str(tmp_path / "custom"))
-    assert C.server_data_dir() == tmp_path / "custom"
+def test_server_data_stays_next_to_scripts():
+    # BASE сервера — это папка со скриптами server/, а не папка конфигов ОС
+    assert C.BASE == SERVER_DIR
+    assert C.CONFIG_FILE == SERVER_DIR / "config.txt"
+    assert C.MODS_DIR == SERVER_DIR / "mods"
+    assert C.RESOURCEPACKS_DIR == SERVER_DIR / "resourcepacks"
+    assert C.SALT_FILE == SERVER_DIR / ".hide_salt"
 
 
-def test_migrate_legacy_state_moves_old_server_folder(tmp_path, monkeypatch):
-    legacy = tmp_path / "server_scripts"
-    legacy.mkdir()
-    (legacy / "config.txt").write_text("language = en\n", encoding="utf-8")
-    (legacy / ".hide_salt").write_text("a" * 32 + "\n", encoding="utf-8")
-    (legacy / "mods").mkdir()
-    (legacy / "mods" / "x.jar").write_bytes(b"jar")
-    (legacy / "background.png").write_bytes(b"png")
-    new_base = tmp_path / "cfg" / "server"
-
-    monkeypatch.setattr(C, "SCRIPT_DIR", legacy)
-    monkeypatch.setattr(C, "BASE", new_base)
-    monkeypatch.setattr(C, "_ORIG_BASE", new_base)
-    monkeypatch.setattr(C, "_migrated", False)
-    C.migrate_legacy_state()
-    assert (new_base / "config.txt").is_file()
-    assert (new_base / ".hide_salt").is_file()
-    assert (new_base / "mods" / "x.jar").is_file()
-    assert (new_base / "background.png").is_file()
-    assert not (legacy / "config.txt").exists()  # старое место освобождено
-    C.migrate_legacy_state()  # идемпотентно, без падений
-    assert (new_base / "config.txt").is_file()
-
-    # Если BASE переопределён (тесты/чужой окружение) — реальные пути не трогаем
-    other = tmp_path / "elsewhere"
-    monkeypatch.setattr(C, "BASE", other)
-    monkeypatch.setattr(C, "_migrated", False)
-    C.migrate_legacy_state()
-    assert not other.exists()
-
-
-def test_sync_server_own_mods_dir_detects_new_data_layout(tmp_path):
-    data = tmp_path / "botyaraMC" / "server"
-    (data / "mods").mkdir(parents=True)
-    (data / "config.txt").write_text("language = ru\n", encoding="utf-8")
-    (data / ".hide_salt").write_text("s" * 32, encoding="utf-8")
-    assert cfgmod.is_sync_server_own_mods_dir(str(data / "mods")) is True
-    # обычная папка mods MC-сервера (без config.txt/.hide_salt рядом) — не она
+def test_sync_server_own_mods_dir_detects_server_folder(tmp_path):
+    # папка mods рядом с server.py/srv_config.py — это раздающая папка sync-сервера
+    srv = tmp_path / "server"
+    (srv / "mods").mkdir(parents=True)
+    (srv / "server.py").write_text("#", encoding="utf-8")
+    (srv / "srv_config.py").write_text("#", encoding="utf-8")
+    assert cfgmod.is_sync_server_own_mods_dir(str(srv / "mods")) is True
+    # обычная папка mods MC-сервера — не она
     plain = tmp_path / "mcserver" / "mods"
     plain.mkdir(parents=True)
     assert cfgmod.is_sync_server_own_mods_dir(str(plain)) is False

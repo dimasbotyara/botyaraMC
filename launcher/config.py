@@ -485,19 +485,13 @@ def _write(name, data):
 
 # ------------------------------------------------------------ хост-папки и валидация уникальности
 def is_sync_server_own_mods_dir(path_str):
-    """Проверяет, не указал ли хост саму раздающую папку sync-сервера вместо папки Minecraft-сервера.
-    Узнаём её в обеих раскладках: старой (mods/ рядом с server.py/srv_config.py)
-    и новой (mods/ внутри папки данных сервера в конфиг-директории ОС: есть config.txt и .hide_salt)."""
+    """Проверяет, не указал ли хост саму раздающую папку botyaraMC/server/mods вместо папки Minecraft-сервера."""
     if not path_str:
         return False
     try:
         p = Path(path_str).expanduser().resolve()
         parent = p.parent
-        if p.name != "mods":
-            return False
-        if (parent / "server.py").is_file() and (parent / "srv_config.py").is_file():
-            return True
-        return (parent / "config.txt").is_file() and (parent / ".hide_salt").is_file()
+        return p.name == "mods" and (parent / "server.py").is_file() and (parent / "srv_config.py").is_file()
     except OSError:
         return False
 

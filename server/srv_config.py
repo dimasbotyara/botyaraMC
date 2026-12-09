@@ -1,106 +1,21 @@
 """Чтение, сохранение и локализация (RU / EN) config.txt для sync-сервера botyaraMC.
 
 Все данные сервера (config.txt, .hide_salt, .hide_aliases.json, mods/, resourcepacks/,
-background.*) хранятся НЕ рядом со скриптами, а в папке конфигов ОС:
-  Windows: %APPDATA%\\botyaraMC\\server\\
-  macOS:   ~/Library/Application Support/botyaraMC/server/
-  Linux:   $XDG_CONFIG_HOME/botyaraMC/server/ (обычно ~/.config/botyaraMC/server/)
-Переопределить можно переменными окружения BOTYARAMC_CONFIG_DIR (как у лаунчера)
-или BOTYARAMC_SERVER_DIR (сразу папка данных сервера). Старые файлы из папки server/
-автоматически переезжают при первом запуске (см. migrate_legacy_state).
+background.*) хранятся рядом со скриптами в папке server/ — хосту так удобнее
+(и они занесены в .gitignore). Только лаунчер кладёт свои конфиги в папку конфигов ОС.
 """
 import json
 import os
 import re
 import secrets
-import shutil
-import sys
 import threading
 from pathlib import Path
 
-APP = "botyaraMC"
-
-# Папка со скриптами сервера — нужна только для миграции старой раскладки.
-SCRIPT_DIR = Path(__file__).resolve().parent
-
-
-def os_config_dir(create=False):
-    """Папка конфигов приложения в ОС (та же логика, что у лаунчера)."""
-    env_override = os.environ.get("BOTYARAMC_CONFIG_DIR")
-    if env_override:
-        d = Path(env_override).expanduser()
-    elif sys.platform.startswith("win"):
-        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
-        d = base / APP
-    elif sys.platform == "darwin":
-        d = Path.home() / "Library" / "Application Support" / APP
-    else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-        d = base / APP
-    if create:
-        d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
-def server_data_dir(create=False):
-    """Папка данных sync-сервера: BOTYARAMC_SERVER_DIR либо <папка конфигов ОС>/server."""
-    env_override = os.environ.get("BOTYARAMC_SERVER_DIR")
-    if env_override:
-        d = Path(env_override).expanduser()
-    else:
-        d = os_config_dir(create=create) / "server"
-    if create:
-        d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
-BASE = server_data_dir()
-_ORIG_BASE = BASE  # запоминаем вычисленное значение: migrate_legacy_state не трогаем в тестах
+BASE = Path(__file__).resolve().parent
 CONFIG_FILE = BASE / "config.txt"
 MODS_DIR = BASE / "mods"
 RESOURCEPACKS_DIR = BASE / "resourcepacks"
 SALT_FILE = BASE / ".hide_salt"
-
-# То, что раньше лежало рядом со скриптами в server/ и должно переехать в BASE.
-_LEGACY_ITEMS = (
-    "config.txt",
-    ".hide_salt",
-    ".hide_aliases.json",
-    "mods",
-    "resourcepacks",
-    "background.png",
-    "background.jpg",
-    "background.jpeg",
-    "background.webp",
-)
-_migrated = False
-
-
-def migrate_legacy_state():
-    """Однократно переносит состояние сервера из server/ (рядом со скриптами) в папку
-    конфигов ОС. В тестах BASE переопределён — тогда миграцию не выполняем."""
-    global _migrated
-    if _migrated:
-        return
-    _migrated = True
-    try:
-        if BASE != _ORIG_BASE:
-            return  # модуль переопределили (например, тесты) — реальные пути не трогаем
-        legacy = SCRIPT_DIR
-        if not legacy.is_dir() or legacy.resolve() == BASE.resolve():
-            return
-        BASE.mkdir(parents=True, exist_ok=True)
-        for name in _LEGACY_ITEMS:
-            src = legacy / name
-            dst = BASE / name
-            if not src.exists() or dst.exists():
-                continue
-            try:
-                shutil.move(str(src), str(dst))
-            except OSError:
-                pass  # например, разные файловые системы — просто создадим заново
-    except OSError:
-        pass
 
 # Кэши config.txt и соли: валидируются по mtime, каждый вызов load() возвращает копию
 _cache_lock = threading.Lock()
@@ -356,7 +271,7 @@ hide_mods_list = {hide_list_val}
 # Убирать ли сторонние моды игрока в mods/old-mods/ (true = строгая сборка, false = не трогать)
 delete_user_mods = {del_mods_val}
 
-# Раздавать ли кастомный фон лаунчера, если в папке данных сервера (папка конфигов ОС) лежит background.png / .jpg / .webp
+# Раздавать ли кастомный фон лаунчера, если в папке сервера лежит background.png / .jpg / .webp
 serve_background = {serve_bg_val}
 
 # Автоматически подключать игроков к Minecraft-серверу сразу после запуска игры
@@ -372,9 +287,8 @@ minecraft_port = {c['minecraft_port']}
 
 def save(cfg, lang=None):
     """Атомарно сохраняет словарь настроек в config.txt на выбранном языке."""
-    BASE.mkdir(parents=True, exist_ok=True)
-    MODS_DIR.mkdir(parents=True, exist_ok=True)
-    RESOURCEPACKS_DIR.mkdir(parents=True, exist_ok=True)
+    MODS_DIR.mkdir(exist_ok=True)
+    RESOURCEPACKS_DIR.mkdir(exist_ok=True)
     if lang in ("ru", "en"):
         cfg["language"] = lang
     text = render_config(cfg, lang=cfg.get("language", "ru"))
@@ -386,10 +300,8 @@ def save(cfg, lang=None):
 
 def ensure_files(lang="ru"):
     """Создаёт всё нужное при первом запуске. True - если config.txt создан только что."""
-    migrate_legacy_state()
-    BASE.mkdir(parents=True, exist_ok=True)
-    MODS_DIR.mkdir(parents=True, exist_ok=True)
-    RESOURCEPACKS_DIR.mkdir(parents=True, exist_ok=True)
+    MODS_DIR.mkdir(exist_ok=True)
+    RESOURCEPACKS_DIR.mkdir(exist_ok=True)
     get_hide_salt()
     if not CONFIG_FILE.exists():
         init_cfg = dict(DEFAULTS, language=(lang if lang in VALID_LANGS else "ru"))
@@ -417,7 +329,6 @@ def get_hide_salt():
     if val is None or len(val) < 16:
         val = secrets.token_hex(16)
         try:
-            SALT_FILE.parent.mkdir(parents=True, exist_ok=True)
             SALT_FILE.write_text(val + "\n", encoding="utf-8")
             os.chmod(SALT_FILE, 0o600)  # соль - секрет: только для глаз владельца
         except OSError:
