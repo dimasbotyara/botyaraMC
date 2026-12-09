@@ -20,6 +20,7 @@ import fonts
 import i18n
 import jvm
 import mc
+import resources
 import sync
 import themes
 from cli import parse_hostport  # единый валидатор адреса с CLI (IDN, IPv6, схема)
@@ -106,24 +107,22 @@ class App(ctk.CTk):
         return i18n.tr(self._lang(), key, **kwargs)
 
     def _apply_window_icon(self):
-        here = Path(__file__).resolve().parent
-        for ico in (here / "icon.ico", here.parent / "assets" / "icon.ico"):
-            if ico.is_file():
-                self._ico_path = str(ico)
-                break
+        # resources.find_resource понимает и обычный запуск, и PyInstaller-сборку (sys._MEIPASS)
+        ico = resources.find_resource("icon.ico")
+        if ico is not None:
+            self._ico_path = str(ico)
         if sys.platform.startswith("win") and self._ico_path:
             try:
                 self.iconbitmap(self._ico_path)
             except Exception:
                 pass
-        for cand in (here / "icon.png", here.parent / "assets" / "icon.png"):
-            if cand.is_file():
-                try:
-                    self._icon_img = tk.PhotoImage(file=str(cand))
-                    self.iconphoto(True, self._icon_img)
-                except Exception:
-                    pass
-                break
+        png = resources.find_resource("icon.png")
+        if png is not None:
+            try:
+                self._icon_img = tk.PhotoImage(file=str(png))
+                self.iconphoto(True, self._icon_img)
+            except Exception:
+                pass
 
     # ------------------------------------------------------------ темы
     def _apply_fonts(self):

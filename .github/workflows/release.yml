@@ -1,0 +1,261 @@
+name: Release
+
+# Авто-релиз по git-тегу: пушишь `git tag v1.2.3 && git push origin v1.2.3` —
+# CI прогоняет тесты, собирает лаунчер (Windows/Linux/macOS) через PyInstaller,
+# пакует исходники и создаёт GitHub Release с артефактами и SHA-256.
+# Sync-сервер (server/) релизится только как исходники в составе src-архива.
+#
+# Ручной запуск: Actions → Release → Run workflow (поле tag, например v1.2.3).
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег релиза (например v1.2.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  CHECKOUT_REF: ${{ github.event.inputs.tag || github.ref_name }}
+  PY_VERSION: "3.12"
+
+jobs:
+  test:
+    name: Tests (Linux, Python ${{ env.PY_VERSION }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Set up Python ${{ env.PY_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PY_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Tkinter & Xvfb for GUI tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb python3-tk
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Tkinter available check
+        run: python -c "import tkinter; print('tkinter OK', tkinter.TkVersion)"
+
+      - name: Syntax check (py_compile)
+        run: python -m py_compile server/*.py launcher/*.py tests/*.py
+
+      - name: Lint (ruff — syntax errors, pyflakes, undefined names)
+        run: ruff check launcher server tests --select E9,F63,F7,F82
+
+      - name: Run full test suite
+        run: xvfb-run -a pytest -v --timeout=300
+
+  build-windows:
+    name: Build launcher — Windows x64
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Set up Python ${{ env.PY_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PY_VERSION }}
+          cache: pip
+          cache-dependency-path: launcher/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r launcher/requirements.txt pyinstaller
+
+      - name: Tkinter available check
+        run: python -c "import tkinter; print('tkinter OK', tkinter.TkVersion)"
+
+      - name: Build launcher (PyInstaller onefile)
+        run: |
+          pyinstaller --clean --noconfirm --onefile --windowed --name botyaraMC-launcher --paths launcher --icon assets/icon.ico --collect-all customtkinter --collect-submodules minecraft_launcher_lib --add-data "launcher/fonts;fonts" --add-data "launcher/icon.ico;." --add-data "launcher/icon.png;." --add-data "assets;assets" launcher/main.py
+          Rename-Item -Path dist/botyaraMC-launcher.exe -NewName botyaraMC-launcher-windows-x64.exe
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-windows
+          path: dist/botyaraMC-launcher-windows-x64.exe
+          retention-days: 30
+
+  build-linux:
+    name: Build launcher — Linux x64
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Install Tkinter for system Python
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-tk python3-venv python3-dev
+
+      - name: Create venv with system Python (with tkinter)
+        run: |
+          python3 --version
+          python3 -c "import tkinter; print('tkinter OK', tkinter.TkVersion)"
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r launcher/requirements.txt pyinstaller
+
+      - name: Build launcher (PyInstaller onefile)
+        run: |
+          .venv/bin/pyinstaller --clean --noconfirm --onefile --windowed --name botyaraMC-launcher --paths launcher --collect-all customtkinter --collect-submodules minecraft_launcher_lib --add-data "launcher/fonts:fonts" --add-data "launcher/icon.ico:." --add-data "launcher/icon.png:." --add-data "assets:assets" launcher/main.py
+          mv dist/botyaraMC-launcher dist/botyaraMC-launcher-linux-x64
+          file dist/botyaraMC-launcher-linux-x64 || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-linux
+          path: dist/botyaraMC-launcher-linux-x64
+          retention-days: 30
+
+  build-macos:
+    name: Build launcher — macOS arm64
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Set up Python ${{ env.PY_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PY_VERSION }}
+          cache: pip
+          cache-dependency-path: launcher/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r launcher/requirements.txt pyinstaller
+
+      - name: Tkinter available check
+        run: python -c "import tkinter; print('tkinter OK', tkinter.TkVersion)"
+
+      - name: Build launcher (PyInstaller onefile)
+        run: |
+          pyinstaller --clean --noconfirm --onefile --windowed --name botyaraMC-launcher --paths launcher --collect-all customtkinter --collect-submodules minecraft_launcher_lib --add-data "launcher/fonts:fonts" --add-data "launcher/icon.ico:." --add-data "launcher/icon.png:." --add-data "assets:assets" launcher/main.py
+          # на macOS onefile может отдать и одиночный бинарник, и .app — пакуем оба варианта
+          if [ -d dist/botyaraMC-launcher.app ]; then
+            zip -r dist/botyaraMC-launcher-macos-arm64.app.zip dist/botyaraMC-launcher.app
+            rm -rf dist/botyaraMC-launcher.app dist/botyaraMC-launcher
+          else
+            mv dist/botyaraMC-launcher dist/botyaraMC-launcher-macos-arm64
+          fi
+          ls -la dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-macos
+          path: |
+            dist/botyaraMC-launcher-macos-arm64
+            dist/botyaraMC-launcher-macos-arm64.app.zip
+          retention-days: 30
+
+  package-source:
+    name: Package source archive
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Create source zip (только отслеживаемые git-файлы, без локального состояния)
+        run: |
+          mkdir -p dist
+          git archive --format=zip --prefix="botyaraMC-${TAG}/" -o "dist/botyaraMC-${TAG}-src.zip" "${TAG}"
+          unzip -l "dist/botyaraMC-${TAG}-src.zip" | tail -5
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-archive
+          path: dist/botyaraMC-${{ env.TAG }}-src.zip
+          retention-days: 30
+
+  release:
+    name: Create GitHub Release ${{ env.TAG }}
+    needs: [test, build-windows, build-linux, build-macos, package-source]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd dist
+          rm -f SHA256SUMS.txt
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          echo "Release tag: ${TAG}"
+          ls -la dist
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Release ${TAG} уже существует — обновляю файлы (--clobber)"
+            gh release upload "${TAG}" dist/* --clobber
+          else
+            gh release create "${TAG}" dist/* --generate-notes --title "${TAG}"
+          fi
+          gh release view "${TAG}" --json assets --jq '.assets[].name'

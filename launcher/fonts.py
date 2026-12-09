@@ -16,9 +16,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import resources
+
 log = logging.getLogger("botyaraMC.fonts")
 
-FONTS_DIR = Path(__file__).resolve().parent / "fonts"
+# В PyInstaller-сборке шрифты лежат в _MEIPASS/fonts, при запуске из исходников — в launcher/fonts.
+FONTS_DIR = resources.find_dir("fonts") or (Path(__file__).resolve().parent / "fonts")
 
 UI_FAMILY = "Inter"
 MONO_FAMILY = "JetBrains Mono"

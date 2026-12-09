@@ -25,7 +25,7 @@
 **botyaraMC** — это минималистичный, быстрый и уютный лаунчер Minecraft в паре с собственным Python-сервером синхронизации модов и ресурспаков. Создан специально для игры с друзьями по **Radmin VPN**, **Tailscale**, **ZeroTier** или **локальной сети**.
 
 Больше не нужно пересылать архивы со сборкой на 500 МБ в Telegram или Discord каждый раз, когда вы добавили или обновили пару модов:
-1. **Хост** настраивает сервер через интерактивный TUI (`python tui.py`) или `config.txt` и просто закидывает `.jar` в `server/mods/` и `.zip` в `server/resourcepacks/`.
+1. **Хост** настраивает сервер через интерактивный TUI (`python tui.py`) или `config.txt` и просто закидывает `.jar` в папку данных сервера `mods/` и `.zip` в `resourcepacks/` (обе лежат в папке конфигов ОС — см. [ниже](#-где-хранятся-настройки-и-логи--сборка-в-exe)).
 2. **Друзья** нажимают **`▶ ИГРАТЬ`** — лаунчер сам находит сервер по UDP, показывает точный объём докачки, докачивает недостающие файлы с поддержкой `HTTP Range`, сверяет `SHA-256`, ставит нужную версию игры, модлоадер и Java, а при включённом `auto_join` сразу закидывает игрока прямо на сервер.
 
 ---
@@ -44,6 +44,7 @@
 - [Темы оформления](#-темы-оформления)
 - [Где хранятся настройки и логи + сборка в .exe](#-где-хранятся-настройки-и-логи--сборка-в-exe)
 - [Автотесты](#-автотесты)
+- [Релизы через CI (git-теги)](#-релизы-через-ci-git-теги)
 
 ---
 
@@ -81,7 +82,7 @@
 - **`minecraft_server = "auto"` на сервере** — в `config.txt` можно поставить `minecraft_server = "auto"`, и Python-сервер сам подставит адрес sync-клиента (удобно, если и sync, и MC-сервер на одной машине).
 
 ### 🎨 Кастомный фон от сервера
-- **Фон сервера в лаунчере** — хост кладёт `background.png` / `.jpg` / `.jpeg` / `.webp` в корень `server/` — картинка отдаётся через `/background`, кэшируется по `SHA-256` и красиво отрисовывается на главном экране лаунчера (с включением/выключением в `⚙ Настройках`).
+- **Фон сервера в лаунчере** — хост кладёт `background.png` / `.jpg` / `.jpeg` / `.webp` в папку данных сервера (рядом с `mods/`, в папке конфигов ОС) — картинка отдаётся через `/background`, кэшируется по `SHA-256` и красиво отрисовывается на главном экране лаунчера (с включением/выключением в `⚙ Настройках`).
 
 ### 👑 Режим хоста — уникальные папки и безопасное сосуществование
 - **Обязательно уникальные папки** — настройка «я хост» требует указать папку модов Minecraft-сервера, которая **не совпадает** с папками других сохранённых серверов (если папка была удалена с диска или сервер удалён — можно переиспользовать).
@@ -148,10 +149,11 @@
 
 ```
 botyaraMC/
-├── server/                    # Python-сервер синхронизации (хост)
+├── server/                    # Python-сервер синхронизации (хост); его данные (config.txt, mods/,
+│                              # resourcepacks/, background, .hide_salt) лежат в папке конфигов ОС
 │   ├── server.py              # HTTP-сервер (манифест, файлы, Range, rate-limit, /background)
 │   ├── mods_index.py          # Сканирование mods/ и resourcepacks/, скрытие имён, фон
-│   ├── srv_config.py          # Конфиг сервера (config.txt) + TUI-утилиты
+│   ├── srv_config.py          # Конфиг сервера (config.txt в папке конфигов ОС) + TUI-утилиты
 │   ├── tui.py                 # Интерактивный конфигуратор (questionary)
 │   ├── discovery.py           # UDP-анонс сервера в LAN/VPN
 │   └── requirements.txt       # questionary (для TUI)
@@ -168,17 +170,23 @@ botyaraMC/
 │   ├── crash.py               # Парсер крашей + загрузка на mclo.gs
 │   ├── themes.py              # 5 тем оформления (Catppuccin Mocha/Latte, Gruvbox, Ayu, Monokai)
 │   ├── i18n.py                # RU/EN локализация, приветствия по времени суток, валидация ника
-│   ├── requirements.txt       # customtkinter, minecraft-launcher-lib, psutil, Pillow, pytest
+│   ├── resources.py           # Поиск ресурсов (шрифты/иконки): рядом с кодом или в _MEIPASS (PyInstaller)
+│   ├── requirements.txt       # customtkinter, minecraft-launcher-lib, Pillow, psutil
 │   ├── fonts.py + fonts/      # Встроенные Inter и JetBrains Mono (OFL 1.1) — единый вид на любой ОС
 │   └── icon.ico / icon.png    # Иконки приложения
 │
 ├── tests/
 │   └── test_botyaramc.py      # Комплексные автотесты (25+ тестов: синк, Range/ETag, скрытие, CLI, краш-парсер, GUI)
 │
+├── .github/workflows/
+│   ├── tests.yml              # CI-тесты (Linux/Windows/macOS, матрица Python)
+│   └── release.yml            # Авто-релиз по git-тегу v* (сборка лаунчера + GitHub Release)
+│
 ├── assets/
 │   ├── banner.ru.svg / .png   # Баннер на русском («Умная докачка»)
 │   └── banner.en.svg / .png   # Баннер на английском
 │
+├── requirements-dev.txt       # Dev/CI-зависимости: pytest, pytest-timeout, ruff (+ runtime requirements)
 ├── README.md                  # Документация на английском
 ├── README.ru.md               # Документация на русском (этот файл)
 └── LICENSE
@@ -208,7 +216,14 @@ python tui.py --wizard # пошаговый мастер
 # auto_join = true
 ```
 
-**Важно:** положите `.jar` модов в `server/mods/`, `.zip` ресурспаков в `server/resourcepacks/`. Для кастомного фона — `background.png` / `.jpg` / `.jpeg` / `.webp` в `server/`.
+Все данные сервера (`config.txt`, `.hide_salt`, `mods/`, `resourcepacks/`, `background.*`) хранятся **в папке конфигов ОС**, а не в корне проекта:
+
+- **Windows:** `%APPDATA%\botyaraMC\server\`
+- **Linux:** `~/.config/botyaraMC/server/`
+- **macOS:** `~/Library/Application Support/botyaraMC/server/`
+- *(Переопределение: `BOTYARAMC_SERVER_DIR` или `BOTYARAMC_CONFIG_DIR`; при первом запуске файлы из старой папки `server/` автоматически переедут на новое место)*
+
+**Важно:** положите `.jar` модов в `mods/`, `.zip` ресурспаков в `resourcepacks/` внутри этой папки данных. Для кастомного фона — `background.png` / `.jpg` / `.jpeg` / `.webp` рядом с ними.
 
 Запуск:
 ```bash
@@ -340,22 +355,31 @@ WantedBy=default.target
 - **macOS:** `~/Library/Application Support/botyaraMC`
 - *(Переопределение для портативного режима или тестов: переменная окружения `BOTYARAMC_CONFIG_DIR`)*
 
+Данные sync-сервера (`config.txt`, `mods/`, `resourcepacks/`, `background.*`, `.hide_salt`, `.hide_aliases.json`) лежат в подпапке `server/` той же директории — тоже никогда не в корне проекта:
+
+- **Windows:** `%APPDATA%\botyaraMC\server\`
+- **Linux:** `~/.config/botyaraMC/server/`
+- **macOS:** `~/Library/Application Support/botyaraMC/server/`
+- *(Переопределение: `BOTYARAMC_SERVER_DIR` или `BOTYARAMC_CONFIG_DIR`)*
+
 <details>
 <summary><strong>📦 Сборка лаунчера в один <code>.exe</code> на Windows (PyInstaller)</strong></summary>
 
+Команда из корня репозитория (так же собирает CI в `.github/workflows/release.yml`):
+
 ```powershell
-cd launcher
-pip install -r requirements.txt pyinstaller
-pyinstaller --noconfirm --onefile --windowed --name botyaraMC ^
-  --icon icon.ico ^
-  --add-data "icon.ico;." ^
-  --add-data "fonts;fonts" ^
-  --add-data "icon.png;." ^
-  --collect-all customtkinter ^
-  main.py
+pip install -r launcher/requirements.txt pyinstaller
+pyinstaller --noconfirm --onefile --windowed --name botyaraMC-launcher ^
+  --paths launcher --icon assets/icon.ico ^
+  --collect-all customtkinter --collect-submodules minecraft_launcher_lib ^
+  --add-data "launcher/fonts;fonts" ^
+  --add-data "launcher/icon.ico;." ^
+  --add-data "launcher/icon.png;." ^
+  --add-data "assets;assets" ^
+  launcher/main.py
 ```
 
-Готовый файл появится в `launcher/dist/botyaraMC.exe` с правильной иконкой в заголовке окна и на панели задач Windows.
+Готовый файл появится в `dist/botyaraMC-launcher.exe`: шрифты и иконки упакованы внутрь (`resources.py` находит их через `sys._MEIPASS`), конфиги по-прежнему пишутся в папку конфигов ОС, а не рядом с `.exe`.
 
 </details>
 
@@ -366,9 +390,28 @@ pyinstaller --noconfirm --onefile --windowed --name botyaraMC ^
 Набор тестов проверяет HTTP Range-сервер (включая суффиксные рейнджи, `If-Range` и кэширование `ETag`/304 поверх `HTTP/1.1` keep-alive), восстановление после обрыва соединения на середине файла, rate-limiting (`429` + `Retry-After`), скрытие имён модов (`words`, `hash`, выборочный список), перенос `old-mods/` и кэш `mods/botyaraMC/`, защиту пользовательских модов от перезаписи, параллельные загрузки, кросс-запусковый кэш SHA-256, строгую валидацию манифеста, режим `delete_user_mods`, бережную синхронизацию ресурспаков, изолированные папки `client_folder` (включая зарезервированные имена Windows), валидацию `config.txt` сервера, `auto_join`, TUI-валидаторы, автодетект Java, JVM-пресеты, таймаут запуска, парсер краш-репортов, маскировку приватных путей и обработку ошибок `mclo.gs`, приветствия по времени суток, строгую валидацию ника, CLI (включая IPv6-адреса), параллельные записи конфига и все окна GUI:
 
 ```bash
-pip install -r launcher/requirements.txt -r server/requirements.txt pytest
+pip install -r requirements-dev.txt   # runtime-зависимости + pytest, pytest-timeout, ruff
 pytest -v
 ```
+
+---
+
+## 🚀 Релизы через CI (git-теги)
+
+Релизы создаются автоматически: достаточно запушить тег вида `v*.*.*`:
+
+```bash
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+Workflow `.github/workflows/release.yml` тогда:
+1. прогоняет полный набор тестов на Linux (py_compile + ruff + pytest под Xvfb);
+2. собирает лаунчер в один файл через PyInstaller для **Windows x64**, **Linux x64** и **macOS arm64** (шрифты и иконки включены в сборку);
+3. пакует исходники в `botyaraMC-<тег>-src.zip` (только git-файлы, без локальных конфигов и модов);
+4. создаёт **GitHub Release** с этими артефактами и файлом `SHA256SUMS.txt` (перезапуск тега обновляет файлы релиза через `--clobber`).
+
+Sync-сервер (`server/`) отдельным бинарником не выпускается — он едет в составе исходников (`-src.zip`) и запускается `python server.py`. Ручной перезапуск: Actions → **Release** → Run workflow → поле `tag`.
 
 ---
 

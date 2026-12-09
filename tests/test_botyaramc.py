@@ -1275,3 +1275,75 @@ def test_bundled_fonts_files_licenses_and_loader(isolated_env, tmp_path):
     # resolve_families вне Tk возвращает безопасные фолбэки
     ui_fam, mono_fam = fonts.resolve_families(None)
     assert ui_fam is None and mono_fam is None
+
+
+# ------------------------------------------------------------------
+# 19: Данные сервера в папке конфигов ОС, миграция старой раскладки, ресурсы лаунчера
+# ------------------------------------------------------------------
+def test_server_data_dir_in_os_config_folder(tmp_path, monkeypatch):
+    monkeypatch.delenv("BOTYARAMC_SERVER_DIR", raising=False)
+    monkeypatch.setenv("BOTYARAMC_CONFIG_DIR", str(tmp_path / "cfg"))
+    d = C.server_data_dir(create=True)
+    assert d == tmp_path / "cfg" / "server"
+    assert d.is_dir()
+    # BOTYARAMC_SERVER_DIR переопределяет папку данных целиком
+    monkeypatch.setenv("BOTYARAMC_SERVER_DIR", str(tmp_path / "custom"))
+    assert C.server_data_dir() == tmp_path / "custom"
+
+
+def test_migrate_legacy_state_moves_old_server_folder(tmp_path, monkeypatch):
+    legacy = tmp_path / "server_scripts"
+    legacy.mkdir()
+    (legacy / "config.txt").write_text("language = en\n", encoding="utf-8")
+    (legacy / ".hide_salt").write_text("a" * 32 + "\n", encoding="utf-8")
+    (legacy / "mods").mkdir()
+    (legacy / "mods" / "x.jar").write_bytes(b"jar")
+    (legacy / "background.png").write_bytes(b"png")
+    new_base = tmp_path / "cfg" / "server"
+
+    monkeypatch.setattr(C, "SCRIPT_DIR", legacy)
+    monkeypatch.setattr(C, "BASE", new_base)
+    monkeypatch.setattr(C, "_ORIG_BASE", new_base)
+    monkeypatch.setattr(C, "_migrated", False)
+    C.migrate_legacy_state()
+    assert (new_base / "config.txt").is_file()
+    assert (new_base / ".hide_salt").is_file()
+    assert (new_base / "mods" / "x.jar").is_file()
+    assert (new_base / "background.png").is_file()
+    assert not (legacy / "config.txt").exists()  # старое место освобождено
+    C.migrate_legacy_state()  # идемпотентно, без падений
+    assert (new_base / "config.txt").is_file()
+
+    # Если BASE переопределён (тесты/чужой окружение) — реальные пути не трогаем
+    other = tmp_path / "elsewhere"
+    monkeypatch.setattr(C, "BASE", other)
+    monkeypatch.setattr(C, "_migrated", False)
+    C.migrate_legacy_state()
+    assert not other.exists()
+
+
+def test_sync_server_own_mods_dir_detects_new_data_layout(tmp_path):
+    data = tmp_path / "botyaraMC" / "server"
+    (data / "mods").mkdir(parents=True)
+    (data / "config.txt").write_text("language = ru\n", encoding="utf-8")
+    (data / ".hide_salt").write_text("s" * 32, encoding="utf-8")
+    assert cfgmod.is_sync_server_own_mods_dir(str(data / "mods")) is True
+    # обычная папка mods MC-сервера (без config.txt/.hide_salt рядом) — не она
+    plain = tmp_path / "mcserver" / "mods"
+    plain.mkdir(parents=True)
+    assert cfgmod.is_sync_server_own_mods_dir(str(plain)) is False
+
+
+def test_resources_helper_finds_bundled_assets():
+    import resources
+
+    fonts_dir = resources.find_dir("fonts")
+    assert fonts_dir is not None and fonts_dir.is_dir()
+    assert (fonts_dir / "Inter-Regular.ttf").is_file()
+    assert (fonts_dir / "JetBrainsMono-Regular.ttf").is_file()
+
+    ico = resources.find_resource("icon.ico")
+    png = resources.find_resource("icon.png")
+    assert ico is not None and ico.is_file()
+    assert png is not None and png.is_file()
+    assert resources.find_resource("definitely-missing-file.bin") is None
