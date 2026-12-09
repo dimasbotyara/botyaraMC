@@ -25,7 +25,7 @@
 **botyaraMC** is a clean, lightweight, zero-bloat Minecraft launcher paired with a self-hosted Python sync server — built specifically for playing modded Minecraft with friends over **Radmin VPN**, **Tailscale**, **ZeroTier**, or **LAN**.
 
 No more sending 500 MB `.zip` archives over Discord or Telegram every time you add or update a couple of mods:
-1. **The Host** configures the server via the interactive terminal TUI (`python tui.py`) or `config.txt` and drops `.jar` mods into `server/mods/` and `.zip` packs into `server/resourcepacks/`.
+1. **The Host** configures the server via the interactive terminal TUI (`python tui.py`) or `config.txt` and drops `.jar` mods into the server's data folder `mods/` and `.zip` packs into `resourcepacks/` (both live in the OS config folder — see [below](#-config--log-locations--building-a-standalone-exe)).
 2. **Friends** press **`▶ PLAY`** — the launcher auto-discovers the server over UDP, previews the exact download size, resumes interrupted downloads via `HTTP Range`, verifies `SHA-256` checksums, installs the required Minecraft version, mod loader & Java runtime, and connects straight into the server when `auto_join` is enabled.
 
 ---
@@ -44,6 +44,7 @@ No more sending 500 MB `.zip` archives over Discord or Telegram every time you a
 - [Color Themes](#-color-themes)
 - [Config & Log Locations + Building a Standalone `.exe`](#-config--log-locations--building-a-standalone-exe)
 - [Running Tests](#-running-tests)
+- [CI Releases (git tags)](#-ci-releases-git-tags)
 
 ---
 
@@ -81,7 +82,7 @@ No more sending 500 MB `.zip` archives over Discord or Telegram every time you a
 - **`minecraft_server = "auto"` on Server** — In `config.txt`, set `minecraft_server = "auto"` and the Python server will automatically use the sync client's address (handy when both sync and MC server run on the same machine).
 
 ### 🎨 Custom Server Background
-- **Server Background in Launcher** — The host drops `background.png` / `.jpg` / `.jpeg` / `.webp` into the `server/` root — the image is served via `/background`, cached by `SHA-256`, and beautifully rendered on the launcher's main screen (toggleable in `⚙ Settings`).
+- **Server Background in Launcher** — The host drops `background.png` / `.jpg` / `.jpeg` / `.webp` into the server data folder (next to `mods/`, inside the OS config folder) — the image is served via `/background`, cached by `SHA-256`, and beautifully rendered on the launcher's main screen (toggleable in `⚙ Settings`).
 
 ### 👑 Host Mode — Unique Folders & Safe Coexistence
 - **Mandatory Unique Folders** — The "I'm the host" setting requires selecting a Minecraft server mods folder that **does not clash** with any other saved server's folder (reusing a folder is allowed if it was deleted on disk or the server was removed).
@@ -148,13 +149,14 @@ Each folder gets a `botyaramc.json` marker — if you rename the folder in Explo
 
 ```
 botyaraMC/
-├── server/                    # Python sync server (host)
+├── server/                    # Python sync server (host); its data (config.txt, mods/,
+│                              # resourcepacks/, background, .hide_salt) lives in the OS config folder
 │   ├── server.py              # HTTP server (manifest, files, Range, rate-limit, /background)
 │   ├── mods_index.py          # Scanning mods/ & resourcepacks/, mod cloaking, background
-│   ├── srv_config.py          # Server config (config.txt) + TUI utilities
+│   ├── srv_config.py          # Server config (config.txt in the OS config folder) + TUI utilities
 │   ├── tui.py                 # Interactive configurator (questionary)
 │   ├── discovery.py           # UDP server announcement in LAN/VPN
-│   └── requirements.txt       # questionary (для TUI)
+│   └── requirements.txt       # questionary (for the TUI)
 │
 ├── launcher/                  # Launcher (GUI + CLI)
 │   ├── main.py                # Entry point
@@ -168,6 +170,7 @@ botyaraMC/
 │   ├── crash.py               # Crash parser + mclo.gs upload
 │   ├── themes.py              # 5 live themes (Catppuccin Mocha/Latte, Gruvbox, Ayu, Monokai)
 │   ├── i18n.py                # RU/EN localization, time-of-day greetings, nickname validation
+│   ├── resources.py           # Resource lookup (fonts/icons): next to the code or in _MEIPASS (PyInstaller)
 │   ├── fonts.py + fonts/      # Bundled Inter & JetBrains Mono (OFL 1.1) for a consistent look on any OS
 │   ├── requirements.txt       # customtkinter, minecraft-launcher-lib, Pillow, psutil
 │   └── icon.ico / icon.png    # App icons
@@ -175,10 +178,15 @@ botyaraMC/
 ├── tests/
 │   └── test_botyaramc.py      # Comprehensive tests (25+ tests: sync, Range/ETag, cloaking, CLI, crash parser, UI)
 │
+├── .github/workflows/
+│   ├── tests.yml              # CI tests (Linux/Windows/macOS, Python matrix)
+│   └── release.yml            # Auto-release on git tag v* (launcher builds + GitHub Release)
+│
 ├── assets/
 │   ├── banner.en.svg / .png   # English banner ("Smart Download")
 │   └── banner.ru.svg / .png   # Russian banner ("Умная докачка")
 │
+├── requirements-dev.txt       # Dev/CI dependencies: pytest, pytest-timeout, ruff (+ runtime requirements)
 ├── README.md                  # English documentation (this file)
 ├── README.ru.md               # Russian documentation
 └── LICENSE
@@ -208,7 +216,14 @@ python tui.py --wizard # step-by-step wizard
 # auto_join = true
 ```
 
-**Important:** place `.jar` mods in `server/mods/`, `.zip` resourcepacks in `server/resourcepacks/`. For custom background — `background.png` / `.jpg` / `.jpeg` / `.webp` in `server/`.
+All server data (`config.txt`, `.hide_salt`, `mods/`, `resourcepacks/`, `background.*`) is stored **in the OS config folder**, not in the project root:
+
+- **Windows:** `%APPDATA%\botyaraMC\server\`
+- **Linux:** `~/.config/botyaraMC/server/`
+- **macOS:** `~/Library/Application Support/botyaraMC/server/`
+- *(Override via `BOTYARAMC_SERVER_DIR` or `BOTYARAMC_CONFIG_DIR`; on first run, files from the old `server/` folder are migrated automatically)*
+
+**Important:** place `.jar` mods in `mods/`, `.zip` resourcepacks in `resourcepacks/` inside that data folder. For a custom background — `background.png` / `.jpg` / `.jpeg` / `.webp` next to them.
 
 Run:
 ```bash
@@ -340,22 +355,31 @@ Launcher settings (`config.json`), managed mod state (`managed.json`), the cross
 - **macOS:** `~/Library/Application Support/botyaraMC`
 - *(Override for portable mode or testing via the `BOTYARAMC_CONFIG_DIR` environment variable)*
 
+The sync server's data (`config.txt`, `mods/`, `resourcepacks/`, `background.*`, `.hide_salt`, `.hide_aliases.json`) lives in the `server/` subfolder of the same directory — never in the project root:
+
+- **Windows:** `%APPDATA%\botyaraMC\server\`
+- **Linux:** `~/.config/botyaraMC/server/`
+- **macOS:** `~/Library/Application Support/botyaraMC/server/`
+- *(Override via `BOTYARAMC_SERVER_DIR` or `BOTYARAMC_CONFIG_DIR`)*
+
 <details>
 <summary><strong>📦 Packaging into a Single Windows <code>.exe</code> (PyInstaller)</strong></summary>
 
+Run from the repository root (the same command CI uses in `.github/workflows/release.yml`):
+
 ```powershell
-cd launcher
-pip install -r requirements.txt pyinstaller
-pyinstaller --noconfirm --onefile --windowed --name botyaraMC ^
-  --icon icon.ico ^
-  --add-data "icon.ico;." ^
-  --add-data "fonts;fonts" ^
-  --add-data "icon.png;." ^
-  --collect-all customtkinter ^
-  main.py
+pip install -r launcher/requirements.txt pyinstaller
+pyinstaller --noconfirm --onefile --windowed --name botyaraMC-launcher ^
+  --paths launcher --icon assets/icon.ico ^
+  --collect-all customtkinter --collect-submodules minecraft_launcher_lib ^
+  --add-data "launcher/fonts;fonts" ^
+  --add-data "launcher/icon.ico;." ^
+  --add-data "launcher/icon.png;." ^
+  --add-data "assets;assets" ^
+  launcher/main.py
 ```
 
-The standalone executable will be generated at `launcher/dist/botyaraMC.exe` with native Windows titlebar and taskbar icons.
+The standalone executable will be generated at `dist/botyaraMC-launcher.exe`: fonts and icons are bundled inside (`resources.py` finds them via `sys._MEIPASS`), while configs are still written to the OS config folder, not next to the `.exe`.
 
 </details>
 
@@ -366,9 +390,28 @@ The standalone executable will be generated at `launcher/dist/botyaraMC.exe` wit
 The automated test suite verifies the HTTP Range sync server (including suffix ranges, `If-Range` and `ETag`/304 caching over `HTTP/1.1` keep-alive), mid-stream disconnect recovery, per-IP rate limiting (`429` + `Retry-After`), mod cloaking (`words`, `hash`, selective), `old-mods/` migration and `mods/botyaraMC/` server-switch caching, user-mod overwrite protection, parallel downloads, the cross-launch SHA cache, strict manifest validation, `delete_user_mods`, add-only resourcepack sync, isolated `client_folder` instances (including Windows-reserved folder names), server `config.txt` validation, `auto_join`, TUI validators, Java detection, JVM presets, launch timeout watchdog, crash report parser, `mclo.gs` privacy scrubbing and error handling, time-of-day greetings, strict nickname validation, headless CLI (IPv6 addresses included), concurrent config writes, and all CustomTkinter UI views:
 
 ```bash
-pip install -r launcher/requirements.txt -r server/requirements.txt pytest
+pip install -r requirements-dev.txt   # runtime dependencies + pytest, pytest-timeout, ruff
 pytest -v
 ```
+
+---
+
+## 🚀 CI Releases (git tags)
+
+Releases are created automatically: just push a tag like `v*.*.*`:
+
+```bash
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+The `.github/workflows/release.yml` workflow then:
+1. runs the full test suite on Linux (py_compile + ruff + pytest under Xvfb);
+2. builds the launcher as a single file with PyInstaller for **Windows x64**, **Linux x64**, and **macOS arm64** (fonts and icons are bundled into the executable);
+3. packages the sources into `botyaraMC-<tag>-src.zip` (tracked git files only — no local configs or mods);
+4. creates a **GitHub Release** with these artifacts plus a `SHA256SUMS.txt` checksum file (re-pushing the same tag updates the release files via `--clobber`).
+
+The sync server (`server/`) is not released as a standalone binary — it ships inside the source archive (`-src.zip`) and runs via `python server.py`. Manual re-run: Actions → **Release** → Run workflow → `tag` field.
 
 ---
 

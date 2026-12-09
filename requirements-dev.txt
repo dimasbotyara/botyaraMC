@@ -1,0 +1,9 @@
+# Зависимости для разработки и CI (тесты + линтер).
+# Runtime-зависимости лежат рядом с приложениями:
+#   launcher/requirements.txt — GUI-лаунчер
+#   server/requirements.txt   — sync-сервер
+-r launcher/requirements.txt
+-r server/requirements.txt
+pytest>=8.0
+pytest-timeout>=2.3
+ruff>=0.6
